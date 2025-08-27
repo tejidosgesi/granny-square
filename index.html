@@ -1,0 +1,206 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Planificador de Colores para Granny Squares</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            background: linear-gradient(45deg, red, orange, yellow, green, blue, indigo, violet);
+            background-size: 400%;
+            animation: rainbow 15s ease infinite;
+            color: #fff;
+        }
+        @keyframes rainbow {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        #color-list {
+            margin-bottom: 10px;
+        }
+        #preview {
+            border: 1px solid black;
+            margin: 20px auto;
+            display: block;
+            background: #fff; /* Fondo blanco para el canvas */
+        }
+        .button-container {
+            margin: 10px 0;
+        }
+        footer {
+            margin-top: 20px;
+            font-size: 14px;
+        }
+        footer a {
+            color: #fff;
+            text-decoration: underline;
+        }
+        label, button {
+            color: #000;
+            background: rgba(255, 255, 255, 0.8);
+            padding: 5px;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Planificador de Colores para Granny Squares</h1>
+    <p>Esta aplicación web te permite seleccionar colores, ingresar más colores, elegir un color de base (que será el más grande en cada cuadro) y definir la cantidad de cuadros (en filas y columnas) para generar mezclas de colores en patrones de granny squares sin repetición de colores por cuadro.</p>
+    
+    <label>Filas: <input type="number" id="rows" value="5" min="1"></label><br>
+    <label>Columnas: <input type="number" id="cols" value="5" min="1"></label><br>
+    <label>Vueltas por cuadro (excluye el color de base): <input type="number" id="rounds" value="3" min="1"></label><br>
+    <label>Color de base (el más grande en cada cuadro): <input type="color" id="baseColor" value="#ffffff"></label>
+    <input type="text" id="baseColorText" size="7" placeholder="#hex" onchange="document.getElementById('baseColor').value = this.value;"><br>
+    
+    <div id="color-list">
+        Colores adicionales (usa el selector para elegir o ingresa hex manualmente):<br>
+        <button onclick="addColor()">Agregar Color</button><br>
+    </div>
+    
+    <div class="button-container">
+        <button onclick="generate()">Generar Mezclas</button>
+        <button onclick="downloadImage()">Descargar Imagen</button>
+        <button onclick="printCanvas()">Imprimir</button>
+    </div>
+    
+    <canvas id="preview" width="600" height="600"></canvas>
+    
+    <footer>Desarrollado por <a href="https://www.instagram.com/tejidos.gesi/" target="_blank">IG @tejidos.gesi</a></footer>
+    
+    <script>
+        function addColor() {
+            let div = document.createElement('div');
+            let input = document.createElement('input');
+            input.type = 'color';
+            input.value = '#ff0000';
+            div.appendChild(input);
+            let textInput = document.createElement('input');
+            textInput.type = 'text';
+            textInput.size = 7;
+            textInput.placeholder = '#hex';
+            textInput.onchange = function() {
+                input.value = this.value;
+            };
+            div.appendChild(textInput);
+            document.getElementById('color-list').appendChild(div);
+        }
+        
+        function getColors() {
+            let inputs = document.querySelectorAll('#color-list input[type="color"]');
+            return Array.from(inputs).map(i => i.value);
+        }
+        
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+        
+        function generate() {
+            let rows = parseInt(document.getElementById('rows').value);
+            let cols = parseInt(document.getElementById('cols').value);
+            let rounds = parseInt(document.getElementById('rounds').value);
+            let baseColor = document.getElementById('baseColor').value;
+            let colors = getColors();
+            
+            if (colors.length < rounds) {
+                alert(`Agrega al menos ${rounds} colores adicionales para las vueltas`);
+                return;
+            }
+            
+            let canvas = document.getElementById('preview');
+            let ctx = canvas.getContext('2d');
+            let squareSize = Math.min(canvas.width / cols, canvas.height / rows);
+            canvas.width = squareSize * cols;
+            canvas.height = squareSize * rows;
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    let squareColors = shuffleArray([...colors]).slice(0, rounds);
+                    squareColors.unshift(baseColor);
+                    
+                    let x = c * squareSize;
+                    let y = r * squareSize;
+                    let step = squareSize / (2 * (rounds + 1));
+                    
+                    for (let i = 0; i <= rounds; i++) {
+                        ctx.fillStyle = squareColors[i];
+                        let size = squareSize - 2 * i * step;
+                        let offset = i * step;
+                        ctx.fillRect(x + offset, y + offset, size, size);
+                    }
+                    
+                    ctx.strokeStyle = '#ddd';
+                    ctx.strokeRect(x, y, squareSize, squareSize);
+                }
+            }
+        }
+        
+        function downloadImage() {
+            let canvas = document.getElementById('preview');
+            let link = document.createElement('a');
+            link.download = 'granny-squares.png';
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        }
+        
+        function printCanvas() {
+            let canvas = document.getElementById('preview');
+            let win = window.open('', '_blank');
+            win.document.write('<html><body style="margin:0;"><img src="' + canvas.toDataURL('image/png') + '"/></body></html>');
+            win.document.close();
+            win.focus();
+            win.print();
+        }
+        
+        // Agregar un color inicial por defecto
+        addColor();
+    </script>
+</body>
+</html>
